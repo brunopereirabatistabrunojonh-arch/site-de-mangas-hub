@@ -1,0 +1,9 @@
+node_modules/
+data/manga.db
+data/manga.db-*
+data/sessions/
+public/uploads/covers/*
+public/uploads/chapters/*
+!public/uploads/covers/.gitkeep
+!public/uploads/chapters/.gitkeep
+.env

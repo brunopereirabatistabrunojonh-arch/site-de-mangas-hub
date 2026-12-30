@@ -328,8 +328,19 @@ app.get("/manga/:slug", (req, res) => {
 
   const chapters = db.prepare(`
     SELECT chapters.*, (SELECT COUNT(*) FROM pages WHERE pages.chapter_id = chapters.id) AS page_count
-    FROM chapters WHERE manga_id = ? ORDER BY number ASC
+    FROM chapters
+    WHERE chapters.manga_id = ?
+    ORDER BY chapters.sort_order ASC, chapters.number DESC, chapters.id DESC
   `).all(manga.id);
+  const volumes = db.prepare(`
+    SELECT volumes.*, COUNT(chapters.id) AS chapter_count
+    FROM volumes
+    LEFT JOIN chapters ON chapters.volume_id = volumes.id
+    WHERE volumes.manga_id = ?
+    GROUP BY volumes.id
+    ORDER BY volumes.sort_order ASC, volumes.id ASC
+  `).all(manga.id);
+  const firstChapter = db.prepare("SELECT number FROM chapters WHERE manga_id = ? ORDER BY number ASC LIMIT 1").get(manga.id);
 
   const comments = db.prepare(`
     SELECT comments.*, users.username, users.avatar_color
@@ -340,7 +351,7 @@ app.get("/manga/:slug", (req, res) => {
   const bookmarked = req.session.user ? isBookmarked(req.session.user.id, manga.id) : false;
   const isOwner = req.session.user ? req.session.user.id === manga.author_id : false;
 
-  res.render("manga_detail", { manga, chapters, comments, bookmarked, isOwner, flash: popFlash(req) });
+  res.render("manga_detail", { manga, chapters, volumes, firstChapter, comments, bookmarked, isOwner, flash: popFlash(req) });
 });
 
 app.post("/manga/:slug/bookmark", requireLogin, (req, res) => {
@@ -365,11 +376,56 @@ app.post("/manga/:slug/comment", requireLogin, (req, res) => {
 /* ==========================================================================
    CAPÍTULOS
    ========================================================================== */
+app.post("/manga/:slug/volumes/new", requireLogin, (req, res) => {
+  const manga = getMangaBySlug(req.params.slug);
+  if (!manga) return res.status(404).render("404");
+  if (manga.author_id !== req.session.user.id) return res.status(403).send("Você não é o autor deste mangá.");
+
+  const title = (req.body.title || "").trim().slice(0, 80);
+  if (!title) {
+    flashError(req, "Informe o nome do volume.");
+    return res.redirect(`/manga/${manga.slug}#capitulos`);
+  }
+  const sortOrder = db.prepare("SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM volumes WHERE manga_id = ?").get(manga.id).next;
+  db.prepare("INSERT INTO volumes (manga_id, title, sort_order) VALUES (?,?,?)").run(manga.id, title, sortOrder);
+  db.prepare("UPDATE manga SET updated_at = datetime('now') WHERE id = ?").run(manga.id);
+  res.redirect(`/manga/${manga.slug}#capitulos`);
+});
+
+app.post("/manga/:slug/volume/:volumeId/edit", requireLogin, (req, res) => {
+  const manga = getMangaBySlug(req.params.slug);
+  if (!manga) return res.status(404).render("404");
+  if (manga.author_id !== req.session.user.id) return res.status(403).send("Você não é o autor deste mangá.");
+  const volume = db.prepare("SELECT id FROM volumes WHERE id = ? AND manga_id = ?").get(req.params.volumeId, manga.id);
+  if (!volume) return res.status(404).render("404");
+
+  const title = (req.body.title || "").trim().slice(0, 80);
+  if (!title) {
+    flashError(req, "Informe o nome do volume.");
+    return res.redirect(`/manga/${manga.slug}#capitulos`);
+  }
+  db.prepare("UPDATE volumes SET title = ? WHERE id = ?").run(title, volume.id);
+  res.redirect(`/manga/${manga.slug}#capitulos`);
+});
+
+app.post("/manga/:slug/volume/:volumeId/delete", requireLogin, (req, res) => {
+  const manga = getMangaBySlug(req.params.slug);
+  if (!manga) return res.status(404).render("404");
+  if (manga.author_id !== req.session.user.id) return res.status(403).send("Você não é o autor deste mangá.");
+  const volume = db.prepare("SELECT id FROM volumes WHERE id = ? AND manga_id = ?").get(req.params.volumeId, manga.id);
+  if (!volume) return res.status(404).render("404");
+
+  db.prepare("DELETE FROM volumes WHERE id = ?").run(volume.id);
+  db.prepare("UPDATE manga SET updated_at = datetime('now') WHERE id = ?").run(manga.id);
+  res.redirect(`/manga/${manga.slug}#capitulos`);
+});
+
 app.get("/manga/:slug/chapter/new", requireLogin, (req, res) => {
   const manga = getMangaBySlug(req.params.slug);
   if (!manga) return res.status(404).render("404");
   if (manga.author_id !== req.session.user.id) return res.status(403).send("Você não é o autor deste mangá.");
-  res.render("chapter_form", { manga, flash: popFlash(req) });
+  const volumes = db.prepare("SELECT id, title FROM volumes WHERE manga_id = ? ORDER BY sort_order, id").all(manga.id);
+  res.render("chapter_form", { manga, volumes, flash: popFlash(req) });
 });
 
 app.post("/manga/:slug/chapter/new", requireLogin, (req, res) => {
@@ -382,7 +438,7 @@ app.post("/manga/:slug/chapter/new", requireLogin, (req, res) => {
 
     const number = parseFloat(req.body.number);
     const title = (req.body.title || "").trim();
-    if (isNaN(number)) {
+    if (!Number.isFinite(number)) {
       flashError(req, "Informe um número de capítulo válido.");
       return res.redirect(`/manga/${manga.slug}/chapter/new`);
     }
@@ -396,13 +452,24 @@ app.post("/manga/:slug/chapter/new", requireLogin, (req, res) => {
       return res.redirect(`/manga/${manga.slug}/chapter/new`);
     }
 
-    const insertChapter = db.prepare("INSERT INTO chapters (manga_id, number, title) VALUES (?,?,?)");
+    const volumeId = req.body.volume_id ? Number.parseInt(req.body.volume_id, 10) : null;
+    if (req.body.volume_id && (!Number.isInteger(volumeId) ||
+      !db.prepare("SELECT id FROM volumes WHERE id = ? AND manga_id = ?").get(volumeId, manga.id))) {
+      flashError(req, "Selecione um volume válido.");
+      return res.redirect(`/manga/${manga.slug}/chapter/new`);
+    }
+
+    const sortOrder = db.prepare(`
+      SELECT COALESCE(MIN(sort_order), 0) - 1 AS next
+      FROM chapters WHERE manga_id = ? AND volume_id IS ?
+    `).get(manga.id, volumeId).next;
+    const insertChapter = db.prepare("INSERT INTO chapters (manga_id, number, title, volume_id, sort_order) VALUES (?,?,?,?,?)");
     const insertPage = db.prepare("INSERT INTO pages (chapter_id, page_order, image_path) VALUES (?,?,?)");
     const insertNotification = db.prepare("INSERT INTO notifications (user_id, manga_id, chapter_id) VALUES (?,?,?)");
     const getBookmarkers = db.prepare("SELECT user_id FROM bookmarks WHERE manga_id = ? AND user_id != ?");
 
     const tx = db.transaction(() => {
-      const info = insertChapter.run(manga.id, number, title);
+      const info = insertChapter.run(manga.id, number, title, volumeId, sortOrder);
       req.files.forEach((file, idx) => {
         insertPage.run(info.lastInsertRowid, idx + 1, `/uploads/chapters/${file.filename}`);
       });
@@ -415,6 +482,84 @@ app.post("/manga/:slug/chapter/new", requireLogin, (req, res) => {
 
     res.redirect(`/manga/${manga.slug}`);
   });
+});
+
+app.get("/manga/:slug/chapter/:chapterId/edit", requireLogin, (req, res) => {
+  const manga = getMangaBySlug(req.params.slug);
+  if (!manga) return res.status(404).render("404");
+  if (manga.author_id !== req.session.user.id) return res.status(403).send("Você não é o autor deste mangá.");
+  const chapter = db.prepare("SELECT * FROM chapters WHERE id = ? AND manga_id = ?").get(req.params.chapterId, manga.id);
+  if (!chapter) return res.status(404).render("404");
+  const volumes = db.prepare("SELECT id, title FROM volumes WHERE manga_id = ? ORDER BY sort_order, id").all(manga.id);
+  res.render("chapter_edit", { manga, chapter, volumes, flash: popFlash(req) });
+});
+
+app.post("/manga/:slug/chapter/:chapterId/edit", requireLogin, (req, res) => {
+  const manga = getMangaBySlug(req.params.slug);
+  if (!manga) return res.status(404).render("404");
+  if (manga.author_id !== req.session.user.id) return res.status(403).send("Você não é o autor deste mangá.");
+  const chapter = db.prepare("SELECT * FROM chapters WHERE id = ? AND manga_id = ?").get(req.params.chapterId, manga.id);
+  if (!chapter) return res.status(404).render("404");
+
+  const number = Number.parseFloat(req.body.number);
+  const title = (req.body.title || "").trim();
+  const volumeId = req.body.volume_id ? Number.parseInt(req.body.volume_id, 10) : null;
+  if (!Number.isFinite(number)) {
+    flashError(req, "Informe um número de capítulo válido.");
+    return res.redirect(`/manga/${manga.slug}/chapter/${chapter.id}/edit`);
+  }
+  if (req.body.volume_id && (!Number.isInteger(volumeId) ||
+    !db.prepare("SELECT id FROM volumes WHERE id = ? AND manga_id = ?").get(volumeId, manga.id))) {
+    flashError(req, "Selecione um volume válido.");
+    return res.redirect(`/manga/${manga.slug}/chapter/${chapter.id}/edit`);
+  }
+  const duplicate = db.prepare("SELECT id FROM chapters WHERE manga_id = ? AND number = ? AND id != ?").get(manga.id, number, chapter.id);
+  if (duplicate) {
+    flashError(req, `Já existe um capítulo ${number} para este mangá.`);
+    return res.redirect(`/manga/${manga.slug}/chapter/${chapter.id}/edit`);
+  }
+
+  let sortOrder = chapter.sort_order;
+  if (chapter.volume_id !== volumeId) {
+    sortOrder = db.prepare(`
+      SELECT COALESCE(MIN(sort_order), 0) - 1 AS next
+      FROM chapters WHERE manga_id = ? AND volume_id IS ?
+    `).get(manga.id, volumeId).next;
+  }
+  db.prepare("UPDATE chapters SET number = ?, title = ?, volume_id = ?, sort_order = ? WHERE id = ?")
+    .run(number, title, volumeId, sortOrder, chapter.id);
+  db.prepare("UPDATE manga SET updated_at = datetime('now') WHERE id = ?").run(manga.id);
+  res.redirect(`/manga/${manga.slug}#capitulos`);
+});
+
+app.post("/manga/:slug/chapter/:chapterId/move", requireLogin, (req, res) => {
+  const manga = getMangaBySlug(req.params.slug);
+  if (!manga) return res.status(404).render("404");
+  if (manga.author_id !== req.session.user.id) return res.status(403).send("Você não é o autor deste mangá.");
+  const chapter = db.prepare("SELECT * FROM chapters WHERE id = ? AND manga_id = ?").get(req.params.chapterId, manga.id);
+  if (!chapter) return res.status(404).render("404");
+  const direction = req.body.direction;
+  if (direction !== "up" && direction !== "down") {
+    flashError(req, "A direção da reorganização é inválida.");
+    return res.redirect(`/manga/${manga.slug}#capitulos`);
+  }
+
+  const siblings = db.prepare(`
+    SELECT id, sort_order FROM chapters
+    WHERE manga_id = ? AND volume_id IS ?
+    ORDER BY sort_order ASC, number DESC, id DESC
+  `).all(manga.id, chapter.volume_id);
+  const index = siblings.findIndex(item => item.id === chapter.id);
+  const neighbor = siblings[index + (direction === "up" ? -1 : 1)];
+  if (neighbor) {
+    const swapOrder = db.transaction(() => {
+      db.prepare("UPDATE chapters SET sort_order = ? WHERE id = ?").run(neighbor.sort_order, chapter.id);
+      db.prepare("UPDATE chapters SET sort_order = ? WHERE id = ?").run(chapter.sort_order, neighbor.id);
+    });
+    swapOrder();
+    db.prepare("UPDATE manga SET updated_at = datetime('now') WHERE id = ?").run(manga.id);
+  }
+  res.redirect(`/manga/${manga.slug}#capitulos`);
 });
 
 app.post("/manga/:slug/chapter/:number/delete", requireLogin, (req, res) => {

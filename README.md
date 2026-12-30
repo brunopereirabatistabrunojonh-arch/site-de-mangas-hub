@@ -38,7 +38,7 @@ manga_site/
 │   ├── partials/       # cabeçalho, rodapé, flash messages
 │   ├── home.ejs, login.ejs, register.ejs, dashboard.ejs, library.ejs,
 │   ├── profile.ejs, manga_form.ejs, manga_detail.ejs,
-│   └── chapter_form.ejs, chapter_reader.ejs, 404.ejs
+│   └── chapter_form.ejs, chapter_edit.ejs, chapter_reader.ejs, 404.ejs
 ├── public/
 │   ├── css/style.css   # todo o visual do site (tema escuro, responsivo)
 │   └── uploads/         # capas e páginas de capítulo enviadas pelos usuários
@@ -56,7 +56,10 @@ manga_site/
 - **Publicar mangá**: título, sinopse, gênero, status (em andamento / completo / hiato), capa.
 - **Capítulos**: upload de várias imagens de uma vez (as páginas, na ordem
   que forem selecionadas). Suporta números fracionários (ex: 5.5) pra
-  capítulos especiais.
+  capítulos especiais, edição, exclusão e reordenação.
+- **Volumes**: agrupe capítulos em volumes expansíveis, sem limite fixo
+  de capítulos; capítulos também podem ficar sem volume. Ao excluir um
+  volume, seus capítulos e páginas são preservados e ficam sem agrupamento.
 - **Leitor**: rolagem vertical contínua (like Webtoon/Manga Plus), com
   botões de capítulo anterior/próximo e link de volta pro índice.
 - **Favoritos**: leitores podem favoritar mangás e ver tudo em "Minha Biblioteca".

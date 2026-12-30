@@ -1,0 +1,162 @@
+<%- include('partials/header', { pageTitle: manga.title }) %>
+<%- include('partials/flash', { flash }) %>
+
+<div class="manga-detail-header">
+  <div class="cover-wrap large">
+    <% if (manga.cover_path) { %><img src="<%= manga.cover_path %>" alt="<%= manga.title %>"><% } else { %><div class="cover-placeholder"><%= manga.title[0] %></div><% } %>
+  </div>
+  <div class="manga-detail-info">
+    <h1><%= manga.title %></h1>
+    <p class="muted">por <a href="/profile/<%= manga.author_username %>"><%= manga.author_username %></a></p>
+    <p class="tags">
+      <% if (manga.genre) { %><span class="tag"><%= manga.genre %></span><% } %>
+      <span class="tag status"><%= manga.status %></span>
+    </p>
+    <p class="description"><%= manga.description || 'Sem descrição.' %></p>
+
+    <div class="action-row">
+      <% if (firstChapter) { %>
+        <a class="btn-primary" href="/manga/<%= manga.slug %>/chapter/<%= firstChapter.number %>">▶ Ler primeiro capítulo</a>
+      <% } %>
+      <% if (currentUser && !isOwner) { %>
+        <form method="post" action="/manga/<%= manga.slug %>/bookmark">
+          <button type="submit" class="btn-outline <%= bookmarked ? 'active' : '' %>">
+            <%= bookmarked ? '★ Favoritado' : '☆ Favoritar' %>
+          </button>
+        </form>
+      <% } %>
+      <% if (isOwner) { %>
+        <a class="btn-outline" href="/manga/<%= manga.slug %>/chapter/new">+ Novo capítulo</a>
+        <a class="btn-outline" href="/manga/<%= manga.slug %>/edit">Editar</a>
+      <% } %>
+    </div>
+  </div>
+</div>
+
+<h2 class="section-title" id="capitulos">Capítulos</h2>
+<% if (isOwner) { %>
+  <div class="chapter-manager">
+    <form class="volume-create-form" method="post" action="/manga/<%= manga.slug %>/volumes/new">
+      <label for="new-volume-title">Criar volume</label>
+      <input id="new-volume-title" type="text" name="title" maxlength="80" placeholder="Ex: Volume 1" required>
+      <button class="btn-outline small" type="submit">＋ Volume</button>
+    </form>
+    <a href="/manga/<%= manga.slug %>/chapter/new" class="btn-primary small">＋ Novo capítulo</a>
+  </div>
+<% } %>
+<% if (chapters.length === 0) { %>
+  <p class="empty-msg">Nenhum capítulo publicado ainda.</p>
+<% } %>
+<div class="volume-list">
+  <% volumes.forEach(volume => { const volumeChapters = chapters.filter(chapter => chapter.volume_id === volume.id); %>
+    <details class="volume-group">
+      <summary class="volume-summary">
+        <span class="volume-name"><%= volume.title %></span>
+        <span class="volume-count"><%= volume.chapter_count %> capítulo<%= volume.chapter_count === 1 ? '' : 's' %></span>
+        <span class="volume-chevron" aria-hidden="true">⌄</span>
+      </summary>
+      <% if (isOwner) { %>
+        <div class="volume-management">
+          <form method="post" action="/manga/<%= manga.slug %>/volume/<%= volume.id %>/edit">
+            <label class="sr-only" for="volume-title-<%= volume.id %>">Nome do volume</label>
+            <input id="volume-title-<%= volume.id %>" type="text" name="title" maxlength="80" value="<%= volume.title %>" required>
+            <button type="submit" class="btn-outline small">Salvar nome</button>
+          </form>
+          <form method="post" action="/manga/<%= manga.slug %>/volume/<%= volume.id %>/delete" onsubmit="return confirm('Excluir o volume? Os capítulos serão mantidos sem volume.');">
+            <button type="submit" class="link-btn danger">Excluir volume</button>
+          </form>
+        </div>
+      <% } %>
+      <% if (volumeChapters.length === 0) { %>
+        <p class="muted small volume-empty">Este volume ainda não tem capítulos.</p>
+      <% } else { %>
+        <div class="chapter-list">
+          <% volumeChapters.forEach((c, index) => { %>
+            <div class="chapter-row">
+              <div class="chapter-description">
+                <strong>Capítulo <%= c.number %><% if (c.title) { %> — <%= c.title %><% } %></strong>
+                <span class="muted small"><%= new Date(c.created_at).toLocaleDateString('pt-BR') %> · <%= c.page_count %> pág.</span>
+              </div>
+              <div class="chapter-actions">
+                <a class="btn-primary small" href="/manga/<%= manga.slug %>/chapter/<%= c.number %>">Ler</a>
+                <% if (isOwner) { %>
+                  <a class="btn-outline small" href="/manga/<%= manga.slug %>/chapter/<%= c.id %>/edit">Editar</a>
+                  <form class="chapter-order-form" method="post" action="/manga/<%= manga.slug %>/chapter/<%= c.id %>/move">
+                    <input type="hidden" name="direction" value="up">
+                    <button class="btn-outline small" type="submit" aria-label="Mover capítulo para cima" <%= index === 0 ? 'disabled' : '' %>>↑</button>
+                  </form>
+                  <form class="chapter-order-form" method="post" action="/manga/<%= manga.slug %>/chapter/<%= c.id %>/move">
+                    <input type="hidden" name="direction" value="down">
+                    <button class="btn-outline small" type="submit" aria-label="Mover capítulo para baixo" <%= index === volumeChapters.length - 1 ? 'disabled' : '' %>>↓</button>
+                  </form>
+                  <form class="chapter-order-form" method="post" action="/manga/<%= manga.slug %>/chapter/<%= c.number %>/delete" onsubmit="return confirm('Excluir este capítulo e suas páginas?');">
+                    <button type="submit" class="link-btn danger">Excluir</button>
+                  </form>
+                <% } %>
+              </div>
+            </div>
+          <% }) %>
+        </div>
+      <% } %>
+    </details>
+  <% }) %>
+
+  <% const standaloneChapters = chapters.filter(chapter => !chapter.volume_id); %>
+  <% if (standaloneChapters.length > 0) { %>
+    <section class="standalone-chapters">
+      <h3 class="standalone-title">Sem volume <span class="volume-count"><%= standaloneChapters.length %> capítulo<%= standaloneChapters.length === 1 ? '' : 's' %></span></h3>
+      <div class="chapter-list">
+        <% standaloneChapters.forEach((c, index) => { %>
+          <div class="chapter-row">
+            <div class="chapter-description">
+              <strong>Capítulo <%= c.number %><% if (c.title) { %> — <%= c.title %><% } %></strong>
+              <span class="muted small"><%= new Date(c.created_at).toLocaleDateString('pt-BR') %> · <%= c.page_count %> pág.</span>
+            </div>
+            <div class="chapter-actions">
+              <a class="btn-primary small" href="/manga/<%= manga.slug %>/chapter/<%= c.number %>">Ler</a>
+              <% if (isOwner) { %>
+                <a class="btn-outline small" href="/manga/<%= manga.slug %>/chapter/<%= c.id %>/edit">Editar</a>
+                <form class="chapter-order-form" method="post" action="/manga/<%= manga.slug %>/chapter/<%= c.id %>/move">
+                  <input type="hidden" name="direction" value="up">
+                  <button class="btn-outline small" type="submit" aria-label="Mover capítulo para cima" <%= index === 0 ? 'disabled' : '' %>>↑</button>
+                </form>
+                <form class="chapter-order-form" method="post" action="/manga/<%= manga.slug %>/chapter/<%= c.id %>/move">
+                  <input type="hidden" name="direction" value="down">
+                  <button class="btn-outline small" type="submit" aria-label="Mover capítulo para baixo" <%= index === standaloneChapters.length - 1 ? 'disabled' : '' %>>↓</button>
+                </form>
+                <form class="chapter-order-form" method="post" action="/manga/<%= manga.slug %>/chapter/<%= c.number %>/delete" onsubmit="return confirm('Excluir este capítulo e suas páginas?');">
+                  <button type="submit" class="link-btn danger">Excluir</button>
+                </form>
+              <% } %>
+            </div>
+          </div>
+        <% }) %>
+      </div>
+    </section>
+  <% } %>
+</div>
+
+<h2 class="section-title" id="comentarios">Comentários</h2>
+<% if (currentUser) { %>
+  <form method="post" action="/manga/<%= manga.slug %>/comment" class="comment-form">
+    <textarea name="body" rows="3" placeholder="Escreva um comentário..." required></textarea>
+    <button type="submit" class="btn-primary small">Comentar</button>
+  </form>
+<% } else { %>
+  <p class="muted"><a href="/login">Entre</a> para comentar.</p>
+<% } %>
+
+<div class="comment-list">
+  <% comments.forEach(c => { %>
+    <div class="comment">
+      <div class="avatar-chip small" style="background:<%= c.avatar_color %>"><%= c.username[0].toUpperCase() %></div>
+      <div>
+        <p class="comment-author"><%= c.username %> <span class="muted small"><%= new Date(c.created_at).toLocaleDateString('pt-BR') %></span></p>
+        <p class="comment-body"><%= c.body %></p>
+      </div>
+    </div>
+  <% }) %>
+  <% if (comments.length === 0) { %><p class="muted">Nenhum comentário ainda.</p><% } %>
+</div>
+
+<%- include('partials/footer') %>

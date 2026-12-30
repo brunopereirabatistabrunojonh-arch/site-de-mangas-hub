@@ -1,0 +1,62 @@
+<%- include('partials/header', { pageTitle: 'Início', q }) %>
+<%- include('partials/flash', { flash }) %>
+
+<% if (!q) { %>
+<section class="hero">
+  <div class="hero-mark" aria-hidden="true">
+    <span>新</span>
+  </div>
+  <div class="hero-inner">
+    <p class="eyebrow">COMUNIDADE DE HISTÓRIAS EM QUADRINHOS</p>
+    <h1>Crie. Leia.<br><span class="accent">Conquiste.</span></h1>
+    <p class="hero-copy">Seu próximo capítulo favorito começa aqui. Descubra mangás originais ou publique sua própria história para o mundo.</p>
+    <% if (currentUser) { %>
+      <a href="/manga/new" class="btn-primary"><span aria-hidden="true">＋</span> Publicar mangá</a>
+      <a href="#lancamentos" class="btn-hero-secondary">Explorar novidades</a>
+    <% } else { %>
+      <a href="/register" class="btn-primary">Começar agora <span aria-hidden="true">→</span></a>
+      <a href="#lancamentos" class="btn-hero-secondary">Ver lançamentos</a>
+    <% } %>
+  </div>
+</section>
+<% } %>
+
+<div class="catalog-heading" id="lancamentos">
+  <div>
+    <p class="eyebrow">CATÁLOGO</p>
+    <h2><%= q ? `Resultados para "${q}"` : 'Lançamentos recentes' %></h2>
+  </div>
+  <% if (!q) { %><a class="catalog-link" href="/">Ver tudo <span aria-hidden="true">→</span></a><% } %>
+</div>
+
+<% if (mangaList.length === 0) { %>
+  <p class="empty-msg">
+    <% if (q) { %>
+      Nenhum mangá encontrado para "<%= q %>". Tente outro termo de busca.
+    <% } else { %>
+      Ainda não há mangás publicados. <% if (currentUser) { %><a href="/manga/new">Publique o primeiro!</a><% } else { %><a href="/register">Crie uma conta</a> e publique o primeiro.<% } %>
+    <% } %>
+  </p>
+<% } %>
+
+<div class="manga-grid">
+  <% mangaList.forEach(m => { %>
+    <a class="manga-card" href="/manga/<%= m.slug %>">
+      <span class="badge-status"><%= m.status %></span>
+      <div class="cover-wrap">
+        <% if (m.cover_path) { %>
+          <img src="<%= m.cover_path %>" alt="<%= m.title %>">
+        <% } else { %>
+          <div class="cover-placeholder"><%= m.title[0] %></div>
+        <% } %>
+      </div>
+      <div class="manga-card-info">
+        <h3><%= m.title %></h3>
+        <p class="muted small">por <%= m.author_username %></p>
+        <p class="muted small"><%= m.chapter_count %> capítulo<%= m.chapter_count === 1 ? '' : 's' %></p>
+      </div>
+    </a>
+  <% }) %>
+</div>
+
+<%- include('partials/footer') %>

@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#18171a">
+<meta name="description" content="Descubra, leia e publique mangás originais no MangáHub.">
+<title><%= typeof pageTitle !== 'undefined' ? pageTitle + ' · MangáHub' : 'MangáHub' %></title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22><rect width=%2264%22 height=%2264%22 rx=%2214%22 fill=%22%23c31f39%22/><text x=%2232%22 y=%2244%22 text-anchor=%22middle%22 font-size=%2238%22 fill=%22white%22>漫</text></svg>">
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body class="<%= typeof bodyClass !== 'undefined' ? bodyClass : '' %>">
+<header class="topbar">
+  <a href="/" class="brand" aria-label="MangáHub — página inicial">
+    <span class="brand-kanji">漫</span>
+    <span class="brand-text">Mangá <b>Hub</b></span>
+  </a>
+  <form class="search-form" action="/" method="get" role="search">
+    <label class="sr-only" for="site-search">Buscar mangás</label>
+    <input id="site-search" type="search" name="q" placeholder="Buscar título ou gênero…" value="<%= typeof q !== 'undefined' ? q : '' %>">
+    <button type="submit" aria-label="Buscar">
+      <span aria-hidden="true">⌕</span>
+      <span class="search-label">Buscar</span>
+    </button>
+  </form>
+  <nav class="nav-links">
+    <% if (currentUser) { %>
+      <a href="/notifications" class="bell-link" aria-label="Notificações">
+        🔔<% if (typeof unreadNotifications !== 'undefined' && unreadNotifications > 0) { %><span class="bell-badge"><%= unreadNotifications > 9 ? '9+' : unreadNotifications %></span><% } %>
+      </a>
+      <a href="/library">Biblioteca</a>
+      <a href="/dashboard">Meu Painel</a>
+      <a href="/profile/<%= currentUser.username %>" class="avatar-chip" style="background:<%= currentUser.avatar_color %>"><%= currentUser.username[0].toUpperCase() %></a>
+      <form action="/logout" method="post" style="display:inline"><button class="link-btn" type="submit">Sair</button></form>
+    <% } else { %>
+      <a href="/login">Entrar</a>
+      <a href="/register" class="btn-cta">Criar conta</a>
+    <% } %>
+  </nav>
+</header>
+<main class="container">
